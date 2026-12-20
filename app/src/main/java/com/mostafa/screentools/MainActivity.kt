@@ -122,7 +122,7 @@ class MainActivity : Activity() {
     private fun takeScreenshot() {
         val size = screenSize()
         val reader = ImageReader.newInstance(size.x, size.y, PixelFormat.RGBA_8888, 2)
-        display = projection?.createVirtualDisplay("cap", size.x, size.y, resources.displayMetrics.densityDpi,
+        virtualDisplay = projection?.createVirtualDisplay("cap", size.x, size.y, resources.displayMetrics.densityDpi,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.surface, null, null)
         Handler(Looper.getMainLooper()).postDelayed({
             val image = reader.acquireLatestImage() ?: return@postDelayed
