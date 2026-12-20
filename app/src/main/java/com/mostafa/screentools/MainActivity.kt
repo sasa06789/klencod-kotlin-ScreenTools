@@ -1,6 +1,6 @@
 package com.mostafa.screentools
 
-import android.app.Activity
+import android.app.*
 import android.content.*
 import android.graphics.*
 import android.graphics.drawable.GradientDrawable
@@ -13,7 +13,7 @@ import android.net.Uri
 import android.os.*
 import android.provider.MediaStore
 import android.provider.Settings
-import android.view.Gravity
+import android.view.*
 import android.widget.*
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
@@ -21,116 +21,92 @@ import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import java.io.File
 
 class MainActivity : Activity() {
+    companion object {
+        var recording = false
+        var recorder: MediaRecorder? = null
+        var projection: MediaProjection? = null
+        var display: VirtualDisplay? = null
+        var videoFile: File? = null
+    }
     private lateinit var manager: MediaProjectionManager
     private var mode = 0
-    private var projection: MediaProjection? = null
-    private var display: VirtualDisplay? = null
-    private var recorder: MediaRecorder? = null
-    private var recording = false
-    private var videoFile: File? = null
 
-    private fun bg() = GradientDrawable(
-        GradientDrawable.Orientation.TOP_BOTTOM,
-        intArrayOf(Color.parseColor("#0F2027"), Color.parseColor("#203A43"), Color.parseColor("#2C5364"))
-    )
-    private fun rounded(color: String, radius: Float) = GradientDrawable().apply {
-        setColor(Color.parseColor(color)); cornerRadius = radius
-    }
+    private fun bg() = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+        intArrayOf(Color.parseColor("#101820"), Color.parseColor("#1B2A3A")))
+    private fun rounded(c: String, r: Float) = GradientDrawable().apply { setColor(Color.parseColor(c)); cornerRadius = r }
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        val autoMode = intent.getIntExtra("mode", -1)
-        if (autoMode == 0) { stopService(Intent(this, FloatingService::class.java)); finish(); return }
-        if (autoMode in 1..3) {
-            mode = autoMode
-            if (mode == 2 && recording) stopRecording() else startCapture()
-            return
+        when (val m = intent.getIntExtra("mode", -1)) {
+            0 -> { stopService(Intent(this, FloatingService::class.java)); finish(); return }
+            2 -> if (recording) { stopRecording(); finish(); return } else { mode = 2; startCapture(); return }
+            1, 3 -> { mode = m; startCapture(); return }
         }
         showSplash()
     }
 
     private fun showSplash() {
-        val layout = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; background = bg()
-        }
-        layout.addView(TextView(this).apply { text = "📸"; textSize = 90f; gravity = Gravity.CENTER })
-        layout.addView(TextView(this).apply {
-            text = "Screen Tools"; textSize = 38f; setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
-        })
-        layout.addView(TextView(this).apply {
-            text = "لقطة • تسجيل • نسخ كلام"; textSize = 16f
-            setTextColor(Color.parseColor("#B0BEC5")); gravity = Gravity.CENTER
-        })
-        setContentView(layout)
-        Handler(Looper.getMainLooper()).postDelayed({ showHome() }, 1800)
+        val l = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; background = bg() }
+        l.addView(TextView(this).apply { text = "◉"; textSize = 80f; setTextColor(Color.parseColor("#4FC3F7")); gravity = Gravity.CENTER })
+        l.addView(TextView(this).apply { text = "Screen Tools"; textSize = 34f; setTextColor(Color.WHITE); gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD })
+        setContentView(l)
+        Handler(Looper.getMainLooper()).postDelayed({ showHome() }, 1500)
     }
 
-    override fun onResume() { super.onResume() }
-
     private fun showHome() {
-        val canFloat = Settings.canDrawOverlays(this)
+        val scroll = ScrollView(this).apply { background = bg(); layoutDirection = View.LAYOUT_DIRECTION_LTR }
         val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(70, 120, 70, 70); background = bg()
+            orientation = LinearLayout.VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_LTR
+            setPadding(dp(22), dp(36), dp(22), dp(30))
         }
+        root.addView(TextView(this).apply { text = "Screen Tools"; textSize = 28f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD })
         root.addView(TextView(this).apply {
-            text = "أهلًا بيك 👋"; textSize = 32f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
-        })
-        root.addView(TextView(this).apply {
-            text = if (canFloat) "كل الأذونات جاهزة، شغّل الأيقونة العائمة" else "محتاجين إذن واحد عشان الأيقونة تظهر فوق التطبيقات"
-            textSize = 16f; setTextColor(Color.parseColor("#B0BEC5")); setPadding(0, 15, 0, 60)
+            text = if (Settings.canDrawOverlays(this@MainActivity)) "جاهز للاستخدام" else "فعّل إذن الظهور فوق التطبيقات الأول"
+            textSize = 15f; setTextColor(Color.parseColor("#90A4AE")); setPadding(0, dp(6), 0, dp(24))
+            gravity = Gravity.END
         })
 
         fun card(icon: String, title: String, desc: String, color: String, click: () -> Unit) {
             val box = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                setPadding(50, 45, 50, 45); background = rounded("#1EFFFFFF", 55f)
+                layoutDirection = View.LAYOUT_DIRECTION_LTR
+                setPadding(dp(16), dp(16), dp(16), dp(16)); background = rounded("#1C2B3A", dp(20).toFloat())
                 isClickable = true; setOnClickListener { click() }
             }
             box.addView(TextView(this).apply {
-                text = icon; textSize = 28f; gravity = Gravity.CENTER
-                background = rounded(color, 40f); layoutParams = LinearLayout.LayoutParams(150, 150)
+                text = icon; textSize = 22f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+                background = rounded(color, dp(16).toFloat()); layoutParams = LinearLayout.LayoutParams(dp(56), dp(56))
             })
-            val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(40, 0, 0, 0) }
-            texts.addView(TextView(this).apply {
-                text = title; textSize = 20f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
-            })
-            texts.addView(TextView(this).apply {
-                text = desc; textSize = 14f; setTextColor(Color.parseColor("#B0BEC5"))
-            })
-            box.addView(texts)
-            root.addView(box, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 40 })
+            val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), 0, 0, 0) }
+            texts.addView(TextView(this).apply { text = title; textSize = 18f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.END })
+            texts.addView(TextView(this).apply { text = desc; textSize = 13f; setTextColor(Color.parseColor("#90A4AE")); gravity = Gravity.END })
+            box.addView(texts, LinearLayout.LayoutParams(0, -2, 1f))
+            root.addView(box, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
         }
 
-        if (!canFloat) {
-            card("🔐", "السماح بالظهور فوق التطبيقات", "دوس هنا وفعّل المفتاح وارجع", "#FF9800") {
-                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-                Toast.makeText(this, "فعّل المفتاح وارجع للتطبيق", Toast.LENGTH_LONG).show()
-                Handler(Looper.getMainLooper()).postDelayed({ showHome() }, 3000)
-            }
+        if (!Settings.canDrawOverlays(this)) card("!", "إذن الظهور فوق التطبيقات", "دوس وفعّل المفتاح وارجع", "#FF9800") {
+            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+            Handler(Looper.getMainLooper()).postDelayed({ showHome() }, 4000)
         }
-        card("🫧", "تشغيل الأيقونة العائمة", "هتظهر فوق أي تطبيق، اسحبها وحركها", "#9C27B0") {
+        card("◎", "الأيقونة العائمة", "تظهر فوق كل التطبيقات", "#7B1FA2") {
             if (Settings.canDrawOverlays(this)) {
-                startService(Intent(this, FloatingService::class.java))
-                Toast.makeText(this, "الأيقونة ظهرت، اخرج بره وجربها", Toast.LENGTH_LONG).show()
-                moveTaskToBack(true)
-            } else Toast.makeText(this, "فعّل الإذن اللي فوق الأول", Toast.LENGTH_LONG).show()
+                startService(Intent(this, FloatingService::class.java)); moveTaskToBack(true)
+            } else Toast.makeText(this, "فعّل الإذن الأول", Toast.LENGTH_LONG).show()
         }
-        card("📸", "لقطة شاشة", "من غير أيقونة عائمة", "#2196F3") { mode = 1; startCapture() }
-        card("🎥", "تسجيل شاشة", "دوس تاني للإيقاف", "#F44336") {
-            if (recording) stopRecording() else { mode = 2; startCapture() }
+        card("▣", "لقطة شاشة", "تتحفظ في المعرض", "#1976D2") { mode = 1; startCapture() }
+        card("●", if (recording) "إيقاف التسجيل" else "تسجيل شاشة", "الفيديو يتحفظ في المعرض", "#D32F2F") {
+            if (recording) { stopRecording(); showHome() } else { mode = 2; startCapture() }
         }
-        card("📋", "نسخ الكلام", "انسخ أي نص ظاهر قدامك", "#4CAF50") { mode = 3; startCapture() }
-        setContentView(root)
+        card("T", "نسخ الكلام", "اختار النص اللي عايزه بعد التصوير", "#388E3C") { mode = 3; startCapture() }
+        scroll.addView(root); setContentView(scroll)
     }
 
     private fun startCapture() {
         if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 9)
         startForegroundService(Intent(this, CaptureService::class.java))
-        Handler(Looper.getMainLooper()).postDelayed({
-            startActivityForResult(manager.createScreenCaptureIntent(), 100)
-        }, 500)
+        Handler(Looper.getMainLooper()).postDelayed({ startActivityForResult(manager.createScreenCaptureIntent(), 100) }, 500)
     }
 
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
@@ -138,7 +114,7 @@ class MainActivity : Activity() {
         if (req != 100 || res != RESULT_OK || data == null) { showHome(); return }
         projection = manager.getMediaProjection(res, data)
         moveTaskToBack(true)
-        if (mode == 2) startRecording() else Handler(Looper.getMainLooper()).postDelayed({ takeScreenshot() }, 600)
+        if (mode == 2) startRecording() else Handler(Looper.getMainLooper()).postDelayed({ takeScreenshot() }, 700)
     }
 
     private fun screenSize(): Point { val p = Point(); windowManager.defaultDisplay.getRealSize(p); return p }
@@ -151,9 +127,9 @@ class MainActivity : Activity() {
         Handler(Looper.getMainLooper()).postDelayed({
             val image = reader.acquireLatestImage() ?: return@postDelayed
             val plane = image.planes[0]
-            val bitmap = Bitmap.createBitmap(size.x + plane.rowStride / plane.pixelStride - size.x, size.y, Bitmap.Config.ARGB_8888)
-            bitmap.copyPixelsFromBuffer(plane.buffer)
-            val cropped = Bitmap.createBitmap(bitmap, 0, 0, size.x, size.y)
+            val bmp = Bitmap.createBitmap(size.x + plane.rowStride / plane.pixelStride - size.x, size.y, Bitmap.Config.ARGB_8888)
+            bmp.copyPixelsFromBuffer(plane.buffer)
+            val cropped = Bitmap.createBitmap(bmp, 0, 0, size.x, size.y)
             image.close(); display?.release(); projection?.stop()
             stopService(Intent(this, CaptureService::class.java))
             if (mode == 1) saveImage(cropped) else copyText(cropped)
@@ -161,23 +137,33 @@ class MainActivity : Activity() {
     }
 
     private fun saveImage(bitmap: Bitmap) {
-        val values = ContentValues().apply {
+        val v = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, "shot_${System.currentTimeMillis()}.png")
             put(MediaStore.Images.Media.MIME_TYPE, "image/png")
             put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/ScreenTools")
         }
-        val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-        uri?.let { contentResolver.openOutputStream(it)?.use { out -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) } }
-        Toast.makeText(this, "اتحفظت اللقطة في المعرض ✅", Toast.LENGTH_LONG).show()
+        contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v)?.let {
+            contentResolver.openOutputStream(it)?.use { o -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, o) }
+        }
+        Toast.makeText(this, "اتحفظت في المعرض", Toast.LENGTH_LONG).show()
     }
 
     private fun copyText(bitmap: Bitmap) {
         TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
             .process(InputImage.fromBitmap(bitmap, 0))
-            .addOnSuccessListener {
-                val clip = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
-                clip.setPrimaryClip(ClipData.newPlainText("text", it.text))
-                Toast.makeText(this, if (it.text.isEmpty()) "ملقيتش كلام" else "اتنسخ الكلام ✅", Toast.LENGTH_LONG).show()
+            .addOnSuccessListener { result ->
+                if (result.text.isEmpty()) { Toast.makeText(this, "ملقيتش كلام، ملحوظة: النسخ شغال للإنجليزي والأرقام", Toast.LENGTH_LONG).show(); return@addOnSuccessListener }
+                val lines = result.textBlocks.flatMap { it.lines }.map { it.text }.toTypedArray()
+                AlertDialog.Builder(this).setTitle("اختار الكلام اللي عايز تنسخه")
+                    .setItems(lines) { _, which ->
+                        val clip = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                        clip.setPrimaryClip(ClipData.newPlainText("text", lines[which]))
+                        Toast.makeText(this, "اتنسخ: ${lines[which]}", Toast.LENGTH_LONG).show()
+                    }
+                    .setPositiveButton("نسخ الكل") { _, _ ->
+                        val clip = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                        clip.setPrimaryClip(ClipData.newPlainText("text", result.text))
+                    }.show()
             }
     }
 
@@ -194,13 +180,23 @@ class MainActivity : Activity() {
         display = projection?.createVirtualDisplay("rec", size.x, size.y, resources.displayMetrics.densityDpi,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, recorder!!.surface, null, null)
         recorder?.start(); recording = true
-        Toast.makeText(this, "بيسجل دلوقتي 🔴", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "بيسجل، دوس على الأيقونة واختار تسجيل للإيقاف", Toast.LENGTH_LONG).show()
     }
 
     private fun stopRecording() {
         try { recorder?.stop() } catch (e: Exception) {}
         recorder?.release(); display?.release(); projection?.stop()
         stopService(Intent(this, CaptureService::class.java)); recording = false
-        Toast.makeText(this, "اتحفظ الفيديو: ${videoFile?.name}", Toast.LENGTH_LONG).show()
+        videoFile?.let { file ->
+            val v = ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, file.name)
+                put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+                put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/ScreenTools")
+            }
+            contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, v)?.let { uri ->
+                contentResolver.openOutputStream(uri)?.use { out -> file.inputStream().copyTo(out) }
+            }
+        }
+        Toast.makeText(this, "اتحفظ الفيديو في المعرض", Toast.LENGTH_LONG).show()
     }
 }
