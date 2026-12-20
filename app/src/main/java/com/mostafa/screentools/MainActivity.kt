@@ -9,8 +9,10 @@ import android.hardware.display.VirtualDisplay
 import android.media.*
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
+import android.net.Uri
 import android.os.*
 import android.provider.MediaStore
+import android.provider.Settings
 import android.view.Gravity
 import android.widget.*
 import com.google.mlkit.vision.common.InputImage
@@ -25,81 +27,106 @@ class MainActivity : Activity() {
     private var display: VirtualDisplay? = null
     private var recorder: MediaRecorder? = null
     private var recording = false
-    private lateinit var recordTitle: TextView
     private var videoFile: File? = null
 
-    private fun rounded(color: Int, radius: Float): GradientDrawable =
-        GradientDrawable().apply { setColor(color); cornerRadius = radius }
+    private fun bg() = GradientDrawable(
+        GradientDrawable.Orientation.TOP_BOTTOM,
+        intArrayOf(Color.parseColor("#0F2027"), Color.parseColor("#203A43"), Color.parseColor("#2C5364"))
+    )
+    private fun rounded(color: String, radius: Float) = GradientDrawable().apply {
+        setColor(Color.parseColor(color)); cornerRadius = radius
+    }
 
     override fun onCreate(b: Bundle?) {
         super.onCreate(b)
         manager = getSystemService(MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
-        if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 9)
-
-        val root = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(70, 140, 70, 70)
-            background = GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                intArrayOf(Color.parseColor("#0F2027"), Color.parseColor("#203A43"), Color.parseColor("#2C5364"))
-            )
+        val autoMode = intent.getIntExtra("mode", -1)
+        if (autoMode == 0) { stopService(Intent(this, FloatingService::class.java)); finish(); return }
+        if (autoMode in 1..3) {
+            mode = autoMode
+            if (mode == 2 && recording) stopRecording() else startCapture()
+            return
         }
+        showSplash()
+    }
 
-        root.addView(TextView(this).apply {
-            text = "📱"; textSize = 54f; gravity = Gravity.CENTER
-        })
-        root.addView(TextView(this).apply {
-            text = "Screen Tools"; textSize = 34f; setTextColor(Color.WHITE)
+    private fun showSplash() {
+        val layout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; background = bg()
+        }
+        layout.addView(TextView(this).apply { text = "📸"; textSize = 90f; gravity = Gravity.CENTER })
+        layout.addView(TextView(this).apply {
+            text = "Screen Tools"; textSize = 38f; setTextColor(Color.WHITE)
             gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
         })
-        root.addView(TextView(this).apply {
+        layout.addView(TextView(this).apply {
             text = "لقطة • تسجيل • نسخ كلام"; textSize = 16f
             setTextColor(Color.parseColor("#B0BEC5")); gravity = Gravity.CENTER
-            setPadding(0, 10, 0, 70)
+        })
+        setContentView(layout)
+        Handler(Looper.getMainLooper()).postDelayed({ showHome() }, 1800)
+    }
+
+    override fun onResume() { super.onResume() }
+
+    private fun showHome() {
+        val canFloat = Settings.canDrawOverlays(this)
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(70, 120, 70, 70); background = bg()
+        }
+        root.addView(TextView(this).apply {
+            text = "أهلًا بيك 👋"; textSize = 32f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
+        })
+        root.addView(TextView(this).apply {
+            text = if (canFloat) "كل الأذونات جاهزة، شغّل الأيقونة العائمة" else "محتاجين إذن واحد عشان الأيقونة تظهر فوق التطبيقات"
+            textSize = 16f; setTextColor(Color.parseColor("#B0BEC5")); setPadding(0, 15, 0, 60)
         })
 
-        fun card(icon: String, title: String, desc: String, color: String, click: () -> Unit): TextView {
+        fun card(icon: String, title: String, desc: String, color: String, click: () -> Unit) {
             val box = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                setPadding(50, 45, 50, 45)
-                background = rounded(Color.parseColor("#1EFFFFFF"), 55f)
+                setPadding(50, 45, 50, 45); background = rounded("#1EFFFFFF", 55f)
                 isClickable = true; setOnClickListener { click() }
             }
             box.addView(TextView(this).apply {
-                text = icon; textSize = 30f; gravity = Gravity.CENTER
-                background = rounded(Color.parseColor(color), 40f)
-                layoutParams = LinearLayout.LayoutParams(150, 150)
+                text = icon; textSize = 28f; gravity = Gravity.CENTER
+                background = rounded(color, 40f); layoutParams = LinearLayout.LayoutParams(150, 150)
             })
-            val texts = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL; setPadding(40, 0, 0, 0)
-            }
-            val titleView = TextView(this).apply {
-                text = title; textSize = 21f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
-            }
-            texts.addView(titleView)
+            val texts = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(40, 0, 0, 0) }
+            texts.addView(TextView(this).apply {
+                text = title; textSize = 20f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
+            })
             texts.addView(TextView(this).apply {
                 text = desc; textSize = 14f; setTextColor(Color.parseColor("#B0BEC5"))
             })
             box.addView(texts)
-            root.addView(box, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 45 })
-            return titleView
+            root.addView(box, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = 40 })
         }
 
-        card("📸", "لقطة شاشة", "تتحفظ في المعرض على طول", "#2196F3") { mode = 1; startCapture() }
-        recordTitle = card("🎥", "تسجيل شاشة", "فيديو بجودة عالية", "#F44336") {
+        if (!canFloat) {
+            card("🔐", "السماح بالظهور فوق التطبيقات", "دوس هنا وفعّل المفتاح وارجع", "#FF9800") {
+                startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
+                Toast.makeText(this, "فعّل المفتاح وارجع للتطبيق", Toast.LENGTH_LONG).show()
+                Handler(Looper.getMainLooper()).postDelayed({ showHome() }, 3000)
+            }
+        }
+        card("🫧", "تشغيل الأيقونة العائمة", "هتظهر فوق أي تطبيق، اسحبها وحركها", "#9C27B0") {
+            if (Settings.canDrawOverlays(this)) {
+                startService(Intent(this, FloatingService::class.java))
+                Toast.makeText(this, "الأيقونة ظهرت، اخرج بره وجربها", Toast.LENGTH_LONG).show()
+                moveTaskToBack(true)
+            } else Toast.makeText(this, "فعّل الإذن اللي فوق الأول", Toast.LENGTH_LONG).show()
+        }
+        card("📸", "لقطة شاشة", "من غير أيقونة عائمة", "#2196F3") { mode = 1; startCapture() }
+        card("🎥", "تسجيل شاشة", "دوس تاني للإيقاف", "#F44336") {
             if (recording) stopRecording() else { mode = 2; startCapture() }
         }
         card("📋", "نسخ الكلام", "انسخ أي نص ظاهر قدامك", "#4CAF50") { mode = 3; startCapture() }
-
-        root.addView(TextView(this).apply {
-            text = "Made by Mostafa"; textSize = 13f
-            setTextColor(Color.parseColor("#78909C")); gravity = Gravity.CENTER
-            setPadding(0, 40, 0, 0)
-        })
         setContentView(root)
     }
 
     private fun startCapture() {
+        if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 9)
         startForegroundService(Intent(this, CaptureService::class.java))
         Handler(Looper.getMainLooper()).postDelayed({
             startActivityForResult(manager.createScreenCaptureIntent(), 100)
@@ -108,14 +135,13 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(req: Int, res: Int, data: Intent?) {
         super.onActivityResult(req, res, data)
-        if (req != 100 || res != RESULT_OK || data == null) return
+        if (req != 100 || res != RESULT_OK || data == null) { showHome(); return }
         projection = manager.getMediaProjection(res, data)
-        if (mode == 2) startRecording() else takeScreenshot()
+        moveTaskToBack(true)
+        if (mode == 2) startRecording() else Handler(Looper.getMainLooper()).postDelayed({ takeScreenshot() }, 600)
     }
 
-    private fun screenSize(): Point {
-        val p = Point(); windowManager.defaultDisplay.getRealSize(p); return p
-    }
+    private fun screenSize(): Point { val p = Point(); windowManager.defaultDisplay.getRealSize(p); return p }
 
     private fun takeScreenshot() {
         val size = screenSize()
@@ -167,15 +193,14 @@ class MainActivity : Activity() {
         }
         display = projection?.createVirtualDisplay("rec", size.x, size.y, resources.displayMetrics.densityDpi,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, recorder!!.surface, null, null)
-        recorder?.start(); recording = true; recordTitle.text = "⏹ إيقاف التسجيل"
-        Toast.makeText(this, "بيسجل دلوقتي، اخرج بره التطبيق", Toast.LENGTH_LONG).show()
+        recorder?.start(); recording = true
+        Toast.makeText(this, "بيسجل دلوقتي 🔴", Toast.LENGTH_LONG).show()
     }
 
     private fun stopRecording() {
         try { recorder?.stop() } catch (e: Exception) {}
         recorder?.release(); display?.release(); projection?.stop()
-        stopService(Intent(this, CaptureService::class.java))
-        recording = false; recordTitle.text = "تسجيل شاشة"
+        stopService(Intent(this, CaptureService::class.java)); recording = false
         Toast.makeText(this, "اتحفظ الفيديو: ${videoFile?.name}", Toast.LENGTH_LONG).show()
     }
 }
