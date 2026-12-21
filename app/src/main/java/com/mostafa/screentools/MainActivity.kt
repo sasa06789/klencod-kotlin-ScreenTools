@@ -16,6 +16,7 @@ import android.provider.Settings
 import android.view.*
 import android.widget.*
 import java.io.File
+import java.io.OutputStream
 import java.io.FileOutputStream
 
 class MainActivity : Activity() {
@@ -421,5 +422,4 @@ class MainActivity : Activity() {
 
         videoFile?.let { file ->
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val values = ContentValues().apply {
-                    put(MediaStore.Video.Media.DISPLAY_NAME, file.name
+                val values = ContentValues().
