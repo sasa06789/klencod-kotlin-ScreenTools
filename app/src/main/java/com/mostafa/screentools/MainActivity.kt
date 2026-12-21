@@ -112,13 +112,6 @@ class MainActivity : Activity() {
         setContentView(l)
     }
 
-    override fun onResume() {
-        super.onResume()
-        if (Settings.canDrawOverlays(this)) {
-            // Check if we were waiting for permission
-        }
-    }
-
     private fun showSplash() {
         val l = LinearLayout(this).apply { 
             orientation = LinearLayout.VERTICAL
@@ -423,4 +416,10 @@ class MainActivity : Activity() {
         
         virtualDisplay?.release()
         projection?.stop()
-        stopService(Intent(this, CaptureService::class
+        stopService(Intent(this, CaptureService::class.java))
+        recording = false
+
+        videoFile?.let { file ->
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Video.Media.DISPLAY_NAME, file.name
