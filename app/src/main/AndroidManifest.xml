@@ -34,5 +34,5 @@
             android:name=".FloatingService"
             android:exported="false"/>
 
-    </application>
+    </<activity android:name=".TextSelectActivity" android:exported="false" />>
 </manifest>

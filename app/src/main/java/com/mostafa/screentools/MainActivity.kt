@@ -132,7 +132,11 @@ class MainActivity : Activity() {
             val cropped = Bitmap.createBitmap(bmp, 0, 0, size.x, size.y)
             image.close(); virtualDisplay?.release(); projection?.stop()
             stopService(Intent(this, CaptureService::class.java))
-            if (mode == 1) saveImage(cropped) else copyText(cropped)
+            if (mode == 1) saveImage(cropped) else private fun copyText(bitmap: Bitmap) {
+    val file = File(cacheDir, "copy.png")
+    file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+    startActivity(Intent(this, TextSelectActivity::class.java).putExtra("path", file.absolutePath))
+}
         }, 700)
     }
 

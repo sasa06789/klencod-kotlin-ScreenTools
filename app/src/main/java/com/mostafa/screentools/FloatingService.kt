@@ -4,96 +4,103 @@ import android.app.Service
 import android.content.Intent
 import android.graphics.*
 import android.graphics.drawable.GradientDrawable
-import android.os.IBinder
+import android.os.*
 import android.view.*
 import android.widget.*
+import kotlin.math.abs
 
 class FloatingService : Service() {
     private lateinit var wm: WindowManager
-    private lateinit var bubble: TextView
-    private var menu: LinearLayout? = null
+    private lateinit var bubble: FrameLayout
+    private lateinit var menu: LinearLayout
     private lateinit var params: WindowManager.LayoutParams
+    private var startX = 0; private var startY = 0; private var downX = 0f; private var downY = 0f
+    private var expanded = false
+    private val handler = Handler(Looper.getMainLooper())
+    private val dockRunnable = Runnable { dock() }
 
-    override fun onBind(intent: Intent?): IBinder? = null
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
     override fun onCreate() {
         super.onCreate()
         wm = getSystemService(WINDOW_SERVICE) as WindowManager
-        bubble = TextView(this).apply {
-            text = "📸"; textSize = 26f; gravity = Gravity.CENTER
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.OVAL
-                colors = intArrayOf(Color.parseColor("#2196F3"), Color.parseColor("#9C27B0"))
-                gradientType = GradientDrawable.LINEAR_GRADIENT
+        params = WindowManager.LayoutParams(
+            dp(56), dp(56),
+            if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.START; x = 20; y = 300 }
+
+        bubble = FrameLayout(this)
+        val circle = TextView(this).apply {
+            text = "◉"; textSize = 30f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.parseColor("#7B1FA2"), Color.parseColor("#2196F3"))).apply {
+                cornerRadius = dp(28).toFloat(); setStroke(3, Color.WHITE)
+            }
+            layoutParams = FrameLayout.LayoutParams(dp(56), dp(56))
+        }
+        bubble.addView(circle)
+
+        menu = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; visibility = View.GONE
+            setPadding(dp(8), dp(8), dp(8), dp(8))
+            background = GradientDrawable().apply { setColor(Color.parseColor("#E6000000")); cornerRadius = dp(20).toFloat() }
+        }
+        fun item(txt: String, color: String, mode: Int) = TextView(this).apply {
+            text = txt; textSize = 20f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+            background = GradientDrawable().apply { setColor(Color.parseColor(color)); cornerRadius = dp(20).toFloat() }
+            layoutParams = LinearLayout.LayoutParams(dp(44), dp(44)).apply { bottomMargin = dp(8) }
+            setOnClickListener {
+                val i = Intent(this@FloatingService, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); i.putExtra("mode", mode); startActivity(i); collapse()
             }
         }
-        params = WindowManager.LayoutParams(
-            170, 170,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-            PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.START; x = 0; y = 400 }
+        menu.addView(item("▣", "#1976D2", 1))
+        menu.addView(item("●", "#D32F2F", 2))
+        menu.addView(item("T", "#388E3C", 3))
+        menu.addView(item("✕", "#616161", 0))
 
-        var downX = 0; var downY = 0; var startX = 0; var startY = 0; var moved = false
-        bubble.setOnTouchListener { _, e ->
+        val root = FrameLayout(this)
+        root.addView(bubble); root.addView(menu)
+
+        root.setOnTouchListener { _, e ->
             when (e.action) {
                 MotionEvent.ACTION_DOWN -> {
-                    downX = params.x; downY = params.y
-                    startX = e.rawX.toInt(); startY = e.rawY.toInt(); moved = false; true
+                    startX = params.x; startY = params.y; downX = e.rawX; downY = e.rawY
+                    handler.removeCallbacks(dockRunnable)
                 }
                 MotionEvent.ACTION_MOVE -> {
-                    params.x = downX + e.rawX.toInt() - startX
-                    params.y = downY + e.rawY.toInt() - startY
-                    if (kotlin.math.abs(params.x - downX) > 15) moved = true
-                    wm.updateViewLayout(bubble, params); true
+                    params.x = startX + (e.rawX - downX).toInt()
+                    params.y = startY + (e.rawY - downY).toInt()
+                    wm.updateViewLayout(root, params)
                 }
-                MotionEvent.ACTION_UP -> { if (!moved) toggleMenu(); true }
-                else -> false
-            }
-        }
-        wm.addView(bubble, params)
-    }
-
-    private fun toggleMenu() {
-        if (menu != null) { wm.removeView(menu); menu = null; return }
-        menu = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(30, 30, 30, 30)
-            background = GradientDrawable().apply {
-                setColor(Color.parseColor("#EE1A1A2E")); cornerRadius = 50f
-            }
-        }
-        fun item(icon: String, label: String, mode: Int) {
-            menu!!.addView(TextView(this).apply {
-                text = "$icon  $label"; textSize = 19f; setTextColor(Color.WHITE)
-                setPadding(40, 35, 40, 35)
-                setOnClickListener {
-                    toggleMenu()
-                    startActivity(Intent(this@FloatingService, MainActivity::class.java).apply {
-                        putExtra("mode", mode)
-                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    })
+                MotionEvent.ACTION_UP -> {
+                    if (abs(e.rawX - downX) < 15 && abs(e.rawY - downY) < 15) {
+                        if (expanded) collapse() else expand()
+                    } else scheduleDock()
                 }
-            })
+            }
+            true
         }
-        item("📸", "لقطة شاشة", 1)
-        item("🎥", "تسجيل / إيقاف", 2)
-        item("📋", "نسخ الكلام", 3)
-        item("✖", "إغلاق الأيقونة", 0)
-
-        val menuParams = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,
-            PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.START; x = params.x + 180; y = params.y }
-        wm.addView(menu, menuParams)
+        wm.addView(root, params)
+        scheduleDock()
     }
 
-    override fun onDestroy() {
-        super.onDestroy()
-        try { wm.removeView(bubble) } catch (e: Exception) {}
-        menu?.let { try { wm.removeView(it) } catch (e: Exception) {} }
+    private fun expand() {
+        expanded = true; menu.visibility = View.VISIBLE
+        params.width = dp(64); params.height = dp(280); wm.updateViewLayout(bubble.parent as View, params)
     }
+    private fun collapse() {
+        expanded = false; menu.visibility = View.GONE
+        params.width = dp(56); params.height = dp(56); wm.updateViewLayout(bubble.parent as View, params)
+        scheduleDock()
+    }
+    private fun scheduleDock() { handler.removeCallbacks(dockRunnable); handler.postDelayed(dockRunnable, 2500) }
+    private fun dock() {
+        if (expanded) return
+        val w = resources.displayMetrics.widthPixels
+        params.x = if (params.x < w / 2) 0 else w - dp(56)
+        wm.updateViewLayout(bubble.parent as View, params)
+    }
+    override fun onBind(i: Intent?) = null
 }
