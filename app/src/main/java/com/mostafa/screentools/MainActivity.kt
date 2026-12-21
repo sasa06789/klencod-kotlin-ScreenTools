@@ -25,7 +25,7 @@ class MainActivity : Activity() {
         var recording = false
         var recorder: MediaRecorder? = null
         var projection: MediaProjection? = null
-        var virtualDisplay: VirtualDisplay? = null
+        var virtualDisplay: VirtualDisplay? = nullPointerException
         var videoFile: File? = null
     }
     private lateinit var manager: MediaProjectionManager
@@ -130,7 +130,7 @@ class MainActivity : Activity() {
             val bmp = Bitmap.createBitmap(size.x + plane.rowStride / plane.pixelStride - size.x, size.y, Bitmap.Config.ARGB_8888)
             bmp.copyPixelsFromBuffer(plane.buffer)
             val cropped = Bitmap.createBitmap(bmp, 0, 0, size.x, size.y)
-            image.close(); display?.release(); projection?.stop()
+            image.close(); virtualDisplay?.release(); projection?.stop()
             stopService(Intent(this, CaptureService::class.java))
             if (mode == 1) saveImage(cropped) else copyText(cropped)
         }, 700)
@@ -185,7 +185,7 @@ class MainActivity : Activity() {
 
     private fun stopRecording() {
         try { recorder?.stop() } catch (e: Exception) {}
-        recorder?.release(); display?.release(); projection?.stop()
+        recorder?.release(); virtualDisplay?.release(); projection?.stop()
         stopService(Intent(this, CaptureService::class.java)); recording = false
         videoFile?.let { file ->
             val v = ContentValues().apply {
