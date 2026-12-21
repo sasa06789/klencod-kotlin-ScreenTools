@@ -422,4 +422,15 @@ class MainActivity : Activity() {
 
         videoFile?.let { file ->
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                val values = ContentValues().
+                val values = ContentValues().apply {
+    put(MediaStore.Video.Media.DISPLAY_NAME, file.name)
+    put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
+    put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/ScreenTools")
+}
+contentResolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values)?.let { uri ->
+    contentResolver.openOutputStream(uri)?.use { out -> file.inputStream().copyTo(out) }
+}
+        }
+        Toast.makeText(this, "تم حفظ الفيديو", Toast.LENGTH_LONG).show()
+    }
+}
