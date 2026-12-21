@@ -177,7 +177,7 @@ class MainActivity : Activity() {
             setVideoSize(size.x, size.y); setVideoFrameRate(30); setVideoEncodingBitRate(8_000_000)
             setOutputFile(videoFile!!.absolutePath); prepare()
         }
-        display = projection?.createVirtualDisplay("rec", size.x, size.y, resources.displayMetrics.densityDpi,
+        virtualDisplay = projection?.createVirtualDisplay("rec", size.x, size.y, resources.displayMetrics.densityDpi,
             DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, recorder!!.surface, null, null)
         recorder?.start(); recording = true
         Toast.makeText(this, "بيسجل، دوس على الأيقونة واختار تسجيل للإيقاف", Toast.LENGTH_LONG).show()
