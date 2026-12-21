@@ -1,4 +1,4 @@
-<klencod_action>{"action":"write_file","path":"app/src/main/java/com/mostafa/screentools/MainActivity.kt","content":"package com.mostafa.screentools
+{"action":"write_file","path":"app/src/main/java/com/mostafa/screentools/MainActivity.kt","content":"package com.mostafa.screentools
 
 import android.app.*
 import android.content.*
