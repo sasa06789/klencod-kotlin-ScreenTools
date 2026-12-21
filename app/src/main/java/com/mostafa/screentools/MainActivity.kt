@@ -25,7 +25,7 @@ class MainActivity : Activity() {
         var recording = false
         var recorder: MediaRecorder? = null
         var projection: MediaProjection? = null
-        var display: VirtualDisplay? = null
+        var virtualDisplay: VirtualDisplay? = null
         var videoFile: File? = null
     }
     private lateinit var manager: MediaProjectionManager
